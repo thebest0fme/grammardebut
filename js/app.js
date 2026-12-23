@@ -2,11 +2,12 @@
 import { AREAS, POINTS, POINT, Q, fullText } from './data.js';
 import * as X from './store.js';
 import { Stage } from './stage.js';
+import { LOOKS } from './wardrobe.js';
 import * as Settings from './settings.js';
 import { speak, hush, chime as ring, song } from './sound.js';
 
 const $ = (s, e = document) => e.querySelector(s), layer = $('#layer'), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), star = s => esc(s).replace(/\*([^*]+)\*/g, '<b>$1</b>');
-const CAST = { f: { n: '하린', d: '춤이 특기인 연습생' }, m: { n: '도윤', d: '노래가 특기인 연습생' } }, WEAR = { practice: '연습복', stage: '무대 의상' };
+const CAST = { f: { n: '하린', d: '춤이 특기인 연습생' }, m: { n: '도윤', d: '노래가 특기인 연습생' } };
 let toastT = 0, timer = 0, music = null, busy = false, seq = [];
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); };
 const quiet = f => { try { f(); } catch (e) { console.warn('소리 재생 실패', e); } };      // 소리가 고장 나도 학습은 계속된다
@@ -17,8 +18,8 @@ const mode = m => { document.body.dataset.mode = m; $('#home').inert = m !== 'ho
 function home() {
   clearTimeout(timer); hush(); layer.innerHTML = ''; mode('home'); Stage.idle(); Stage.face('calm'); const { S } = X, st = X.stageNow(), nx = X.STAGES[st + 1], p = X.plan(false), cont = S.ses && S.ses.day === X.today() && S.ses.q.length, fin = !cont && !p.rev.length && !p.fresh.length;
   $('#stat').innerHTML = `<b>${CAST[S.id].n}</b><span>${X.STAGES[st].n}</span><span>팬 ${S.fans.toLocaleString()}명</span><span>${X.streakNow()}일 연속</span>`;
-  $('#menu').innerHTML = `<button data-do="dance">춤추기</button><button data-do="wear">${S.wear === 'stage' ? '연습복 입기' : '무대 의상 입기'}</button><button data-do="close">얼굴 보기</button><button data-do="cast">친구 바꾸기</button><button data-do="stats">능력치</button>`;
-  $('#goal').innerHTML = nx ? `<span>${nx.n}까지 팬 <b>${S.fans}</b> / ${nx.fans}</span><i><u style="width:${Math.min(100, S.fans / nx.fans * 100)}%"></u></i>` : '<span>데뷔에 성공했어요. 다음 무대는 준비 중이에요</span>';
+  $('#menu').innerHTML = `<button data-do="dance">춤추기</button><button data-do="looks">무대와 의상</button><button data-do="close">얼굴 보기</button><button data-do="cast">친구 바꾸기</button><button data-do="stats">능력치</button>`;
+  $('#goal').innerHTML = nx ? `<span>${nx.n}까지 팬 <b>${S.fans}</b> / ${nx.fans}</span><i><u style="width:${Math.min(100, S.fans / nx.fans * 100)}%"></u></i>` : '<span>세계가 사랑하는 스타가 됐어요</span>';
   $('#go').innerHTML = cont ? `이어서 연습<small>${S.ses.q.length}장 남았어요</small>` : fin ? '더 연습하기<small>오늘 연습을 마쳤어요</small>' : `오늘의 연습<small>${[p.fresh.length && `새 문법 ${p.fresh.length}`, p.rev.length && `복습 ${p.rev.length}`].filter(Boolean).join(', ')}</small>`; $('#go').dataset.extra = fin ? 1 : '';
 }
 async function dress(id, wear) { document.body.classList.add('loading'); try { await Stage.show(id, wear); X.S.id = id; X.S.wear = wear; X.save(); } catch (e) { console.error(e); toast('인물을 불러오지 못했어요. 인터넷 연결을 확인해 주세요'); } document.body.classList.remove('loading'); }
@@ -28,9 +29,18 @@ function dance() {
 }
 function stopDance() { if (music) music.stop(); music = null; Stage.stopDance(); home(); }
 const DO = {
-  dance, stop: stopDance, home, async wear() { const w = X.S.wear === 'stage' ? 'practice' : 'stage'; await dress(X.S.id, w); home(); Stage.wink(); quiet(() => chime([659, 880, 1047])); },
+  dance, stop: stopDance, home, looks,
   async cast() { await dress(X.S.id === 'f' ? 'm' : 'f', X.S.wear); home(); Stage.wink(); }, close() { mode('close'); Stage.wink(); layer.innerHTML = '<div class="float"><button class="btn" data-do="home">돌아가기</button></div>'; }, stats, settings() { Settings.open(); settings(); }, out,
 };
+// 무대와 의상 고르기. 단계가 오르면 하나씩 열린다
+function looks() {
+  mode('sheet'); const { S } = X;
+  layer.innerHTML = `<section class="sheet looks"><header><h1>무대와 의상</h1><button class="btn" data-do="home">닫기</button></header><p>팬이 늘어 단계가 오르면 새 무대와 의상이 열려요. 지금은 ${X.STAGES[X.stageNow()].n} 단계예요.</p><div class="cards">${LOOKS.map((k, i) => { const open = X.lookOpen(k), need = X.STAGES[k.need]; return `<button class="look ${open ? '' : 'locked'}" data-look="${k.id}" aria-pressed="${S.wear === k.id}"><i style="background-image:url(models/thumbs_${S.id}.webp);background-position:${i / (LOOKS.length - 1) * 100}% 0"></i><b>${k.n}</b><small>${open ? k.d : `팬 ${need.fans.toLocaleString()}명부터`}</small></button>`; }).join('')}</div></section>`;
+}
+async function wearLook(id) {
+  const k = LOOKS.find(x => x.id === id); if (!k) return; if (!X.lookOpen(k)) return toast(`${X.STAGES[k.need].n} 단계에 열려요. 팬이 ${(X.STAGES[k.need].fans - X.S.fans).toLocaleString()}명 더 필요해요`);
+  const show = !!$('.study'); await dress(X.S.id, id); home(); Stage.wink(); if (show && Stage.ready('dance')) dance(); else quiet(() => chime([659, 880, 1047]));   // 결과 화면에서 고르면 바로 무대에 선다
+}
 function stats() {
   mode('sheet'); const n = POINTS.filter(p => X.S.p[p.id] && X.S.p[p.id].s >= X.MASTER).length;
   layer.innerHTML = `<section class="sheet"><header><h1>능력치</h1><button class="btn" data-do="home">닫기</button></header><p>문법을 익히면 능력치가 올라요. '연습'을 누르면 그 영역만 10문제를 풀 수 있어요. 지금까지 문법 ${POINTS.length}가지 중 ${n}가지를 익혔어요.</p><dl class="abil">${Object.entries(AREAS).map(([k, a]) => { const v = X.ability(k); return `<div><dt>${a.stat}<small>${a.n}</small></dt><dd><i><u style="width:${v}%"></u></i><b>${v}</b><button class="btn sm" data-focus="${k}">연습</button></dd></div>`; }).join('')}</dl>
@@ -76,7 +86,7 @@ function answer(ok, mine) {
 }
 function result() {
   const r = X.finish(), acc = r.ok + r.no ? Math.round(r.ok / (r.ok + r.no) * 100) : 100, nx = X.STAGES[X.stageNow() + 1]; $('.prog i').style.width = '100%'; $('.left').textContent = '완료';
-  show(`<h1>${r.focus ? `집중 연습 끝!` : r.first ? '오늘의 연습 끝!' : '한 번 더 해냈어요!'}</h1>${r.up ? `<p class="news">${r.up} 단계로 올라갔어요!</p>` : ''}<dl class="sum"><div><dt>새 문법</dt><dd>${r.fresh}</dd></div><div><dt>복습</dt><dd>${r.rev}</dd></div><div><dt>정답률</dt><dd>${acc}%</dd></div><div><dt>새 팬</dt><dd>+${r.fans}</dd></div></dl>${r.missed.length ? `<p class="kind">다시 볼 문법</p><ul class="pts">${r.missed.map(p => `<li><span>${POINT[p].n}</span><small>${esc(POINT[p].rule)}</small></li>`).join('')}</ul>` : ''}<p class="ko">${nx ? `${nx.n}까지 팬 ${nx.fans - X.S.fans}명 남았어요.` : ''}</p>`, '<div class="two"><button class="btn" data-more>더 연습하기</button><button class="btn main" data-do="home">무대로 돌아가기</button></div>');
+  show(`<h1>${r.focus ? `집중 연습 끝!` : r.first ? '오늘의 연습 끝!' : '한 번 더 해냈어요!'}</h1>${r.up ? `<div class="news"><p>${r.up} 단계로 올라갔어요!</p>${r.look ? `<p>새 무대와 의상이 열렸어요: ${r.look.n}</p><button class="btn main" data-look="${r.look.id}">새 무대에 서기</button>` : ''}</div>` : ''}<dl class="sum"><div><dt>새 문법</dt><dd>${r.fresh}</dd></div><div><dt>복습</dt><dd>${r.rev}</dd></div><div><dt>정답률</dt><dd>${acc}%</dd></div><div><dt>새 팬</dt><dd>+${r.fans}</dd></div></dl>${r.missed.length ? `<p class="kind">다시 볼 문법</p><ul class="pts">${r.missed.map(p => `<li><span>${POINT[p].n}</span><small>${esc(POINT[p].rule)}</small></li>`).join('')}</ul>` : ''}<p class="ko">${nx ? `${nx.n}까지 팬 ${nx.fans - X.S.fans}명 남았어요.` : ''}</p>`, '<div class="two"><button class="btn" data-more>더 연습하기</button><button class="btn main" data-do="home">무대로 돌아가기</button></div>');
   Stage.face('happy'); Stage.cheer(); setTimeout(() => quiet(() => chime([523, 659, 784, 1047], .11)), 0);
 }
 
@@ -88,7 +98,7 @@ function welcome() {
 
 // ───────── 연결 ─────────
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || b.getAttribute('aria-disabled') === 'true') return; const d = b.dataset; if (b.id === 'go') return study(!!d.extra); if (d.do) return DO[d.do](); if (d.focus) { if (X.S.ses && X.S.ses.q.length && !X.S.ses.focus && X.S.ses.day === X.today()) return toast('오늘의 연습을 먼저 마쳐 주세요'); X.focus(d.focus); return study(false); }
+  const b = e.target.closest('button'); if (!b || b.getAttribute('aria-disabled') === 'true') return; const d = b.dataset; if (b.id === 'go') return study(!!d.extra); if (d.do) return DO[d.do](); if (d.look) return wearLook(d.look); if (d.focus) { if (X.S.ses && X.S.ses.q.length && !X.S.ses.focus && X.S.ses.day === X.today()) return toast('오늘의 연습을 먼저 마쳐 주세요'); X.focus(d.focus); return study(false); }
   if ($('.settings')) { if (Settings.click(d)) { settings(); const k = Object.keys(d)[0], same = [...layer.querySelectorAll(`[data-${k}]`)].find(x => x.dataset[k] === d[k] && x.dataset.v === d.v); if (same) same.focus({ preventScroll: true }); if (d.set === 'rate') quiet(() => speak('The stars are visible tonight.', X.S.set.rate)); if (d.set === 'sfx') quiet(() => chime([784, 1047])); } return; }
   if (!$('.study')) return; const t = X.S.ses && X.S.ses.q[0], q = t && t.q && Q[t.q];
   if ('learn' in d) { X.learned(); next(); } else if ('next' in d) { hush(); next(); } else if ('more' in d) { if (X.start(true)) next(); else toast('준비된 문법을 모두 배웠어요. 내일 복습에서 만나요'); }
